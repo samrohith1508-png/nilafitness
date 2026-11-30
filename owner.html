@@ -1,5 +1,6 @@
 <title>Nila Fitness</title>
 <meta name="claude:viewport-fit-sides" content="cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="NILA FITNESS. Freshness in every bite. Order fresh fruit boxes, fitness boxes and fruit bowls for home delivery or pickup, on WhatsApp or with online payment.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -246,6 +247,42 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:1rem}
 .toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 90px);transform:translate(-50%,20px);background:var(--ink);color:var(--bg);padding:.6rem 1rem;border-radius:999px;font-weight:600;font-size:.9rem;opacity:0;transition:.25s;z-index:60;pointer-events:none;max-width:calc(100% - 32px)}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 
+/* ===== mobile cart + checkout readability ===== */
+@media (max-width:600px){
+.drawer{width:100%}
+.drawer header{padding:.9rem 1rem}
+.drawer header h2{font-size:1.6rem}
+.drawer .x{width:2.75rem;height:2.75rem;font-size:1.5rem}
+.drawer .body{padding:1rem;gap:1.15rem;font-size:1rem}
+.drawer .foot{padding:1rem;gap:.8rem}
+.line-item{grid-template-columns:60px 1fr auto;gap:.85rem}
+.line-item .thumb{width:60px;height:60px}
+.line-item h4{font-size:1.1rem}
+.line-item p{font-size:.95rem}
+.line-item .lp{font-size:1.05rem}
+.line-item .stepper button{width:2.6rem;height:2.6rem;font-size:1.3rem}
+.line-item .stepper span,.line-item .stepper output{font-size:1.05rem}
+.totals{font-size:1.06rem;gap:.35rem}
+.totals .grand{font-size:1.6rem}
+.nudge{font-size:.95rem}
+.drawer .btn{font-size:1.08rem;min-height:3.25rem}
+.backlink{font-size:1rem;padding:.4rem 0}
+.field label{font-size:1rem}
+.field input,.field select,.field textarea{font-size:16px;padding:.85rem .9rem}
+.field .err{font-size:.92rem}
+.seg label{font-size:1.02rem;padding:.8rem .5rem}
+.seg label small{font-size:.88rem}
+.pick{font-size:1rem;padding:1rem}
+.pay label{padding:.95rem 1rem;font-size:1.02rem}
+.pay label small{font-size:.92rem}
+.pay .eyebrow,.upi .eyebrow{font-size:.85rem}
+.upi .apps{font-size:.95rem}
+.drawer .switch{font-size:.98rem}
+.drawer .mini{font-size:.92rem;padding:.45rem .95rem}
+.drawer code{font-size:1rem}
+.done p{font-size:1.02rem}
+.two{grid-template-columns:1fr}
+}
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
 /* ===== real photos ===== */
 .hero-art{border-radius:20px;overflow:hidden;aspect-ratio:4/3}
