@@ -602,10 +602,11 @@ const FIREBASE_CONFIG = {
    2. SHOP DEFAULTS: the owner can change all of these later
       in the owner portal (Shop settings).
    ========================================================= */
+const OLD_WA=["919342710920","919876543210"]; // retired numbers, auto-replaced by the default
 const DEFAULT_SETTINGS = {
   open: true, delivery: true, pickup: true,
   closedNote: "We're closed right now. Orders open again at 6:30 AM.",
-  whatsapp: "919342710920",          // country code + number, digits only
+  whatsapp: "918098777736",          // country code + number, digits only
   upiId: "nilafitness@upi",          // sample
   upiName: "Nila Fitness",
   address: "Shop 4, Green Park Main Road, Your City 600001 (sample address)",
@@ -770,7 +771,7 @@ function LocalBackend(){
   async function seed(){
     if(!read("menu"))store.set(K.menu,DEFAULT_MENU.map(m=>({...m,avail:true})));
     if(!read("settings"))store.set(K.settings,DEFAULT_SETTINGS);
-    {const st=read("settings");if(st&&st.whatsapp==="919876543210")store.set(K.settings,{...st,whatsapp:DEFAULT_SETTINGS.whatsapp})}
+    {const st=read("settings");if(st&&OLD_WA.includes(st.whatsapp))store.set(K.settings,{...st,whatsapp:DEFAULT_SETTINGS.whatsapp})}
     let users=read("users",[]);
     if(!users.some(u=>u.role==="owner")){users.push({uid:"owner-demo",role:"owner",name:"Nila owner",email:"owner@nila.demo",phone:"",pw:await hashPw("nila1234")});store.set(K.users,users)}
     if(!read("orders")){
@@ -845,7 +846,7 @@ async function FirebaseBackend(cfg){
     async onMenu(cb){return db.collection("menu").onSnapshot(s=>cb(list(s).sort((a,b)=>(a.order??99)-(b.order??99))),e=>{console.error(e);cb([])})},
     saveItem:wrap(async it=>{const{id,...rest}=it;await db.doc("menu/"+id).set(rest,{merge:true})}),
     deleteItem:wrap(async id=>db.doc("menu/"+id).delete()),
-    async onSettings(cb){return db.doc("settings/shop").onSnapshot(d=>cb({...DEFAULT_SETTINGS,...(d.exists?d.data():{})}),()=>cb({...DEFAULT_SETTINGS}))},
+    async onSettings(cb){return db.doc("settings/shop").onSnapshot(d=>{const x={...DEFAULT_SETTINGS,...(d.exists?d.data():{})};if(OLD_WA.includes(x.whatsapp))x.whatsapp=DEFAULT_SETTINGS.whatsapp;cb(x)},()=>cb({...DEFAULT_SETTINGS}))},
     saveSettings:wrap(async patch=>db.doc("settings/shop").set(patch,{merge:true})),
     placeOrder:wrap(async o=>{const{id,...rest}=o;await db.doc("orders/"+id).set(rest);return id}),
     async onMyOrders(uid,cb){return db.collection("orders").where("uid","==",uid).onSnapshot(s=>cb(list(s).sort((a,b)=>b.createdAt-a.createdAt)),e=>{console.error(e);cb([])})},
