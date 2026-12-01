@@ -148,6 +148,8 @@ section.block{padding-block:3rem}
 .preview .sum{font-size:.92rem;opacity:.85;min-height:2.6em}
 .preview .row{display:flex;justify-content:space-between;align-items:center;gap:1rem}
 .preview .price{font-size:2rem}
+.bmac{display:flex;gap:.5rem;flex-wrap:wrap}.bmac span{background:color-mix(in srgb,var(--bg) 14%,transparent);border-radius:999px;padding:.3rem .8rem;font-size:.85rem}.bmac b{font-variant-numeric:tabular-nums}
+.ntab{display:grid;grid-template-columns:1fr 5rem 5rem;gap:.4rem .6rem;align-items:center}.ntab .h{font-family:var(--mono);font-size:.66rem;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2)}.ntab .nm{display:flex;align-items:center;gap:.4rem;font-weight:600;font-size:.9rem;min-width:0}.ntab .nm svg{width:22px;height:22px;flex:none}.ntab input{width:100%;border:1.5px solid var(--line);border-radius:10px;padding:.4rem .5rem;background:var(--surface);color:var(--ink);font-variant-numeric:tabular-nums}
 .preview .hint{font-size:.82rem;opacity:.7}
 @media (max-width:860px){.builder{grid-template-columns:1fr}.preview{position:static}}
 
@@ -541,6 +543,7 @@ body[data-view="welcome"] header.top,body[data-view="welcome"] footer,body[data-
         <div class="preview">
           <div class="bowl" id="bowl"></div>
           <p class="sum" id="bSum">Pick at least two fruits to start your box.</p>
+          <div class="bmac" id="bMac" hidden><span><b id="bK">0</b> kcal</span><span><b id="bP">0</b> g protein</span></div>
           <div class="row"><span class="price" id="bPrice">₹0</span><button class="btn btn-primary" id="bAdd" type="button" aria-disabled="true">Add to cart</button></div>
           <p class="hint">Fruits that are out of stock today are greyed out.</p>
         </div>
@@ -651,6 +654,8 @@ const DEFAULT_SETTINGS = {
   openTime: "06:30", closeTime: "21:00",
   deliveryFee: 30, freeDeliveryOver: 299, minOrder: 99, radius: "5 km",
   fruitsOff: [],
+  nutri: {},                         // owner edits: {fruit:{k:kcal per 100 g,p:protein g per 100 g}}
+  topNutri: {},                      // owner edits: {topping:{k:kcal per serving,p:protein g per serving}}
   razorpayKey: ""                    // add when hosted to enable cards and net banking
 };
 
@@ -765,6 +770,18 @@ const PLANS=[
 ];
 const SIZES=[{id:"reg",n:"Regular 300 g",p:119},{id:"lg",n:"Large 500 g",p:189}];
 const BFRUITS=[["apple",0],["banana",0],["papaya",0],["watermelon",0],["pineapple",0],["pomegranate",10],["orange",0],["grapes",10],["guava",0],["muskmelon",0],["kiwi",30],["dragon",40],["strawberry",30]];
+/* starting values; the owner changes these in Owner portal > Stock */
+const DEFAULT_NUTRI={apple:{k:52,p:0.3},banana:{k:89,p:1.1},papaya:{k:43,p:0.5},watermelon:{k:30,p:0.6},pineapple:{k:50,p:0.5},pomegranate:{k:83,p:1.7},
+  orange:{k:47,p:0.9},grapes:{k:69,p:0.7},guava:{k:68,p:2.6},muskmelon:{k:34,p:0.8},kiwi:{k:61,p:1.1},dragon:{k:60,p:1.2},strawberry:{k:32,p:0.7}};
+const DEFAULT_TOPNUTRI={chia:{k:49,p:1.7},honey:{k:30,p:0},nutsT:{k:90,p:3},yog:{k:50,p:5},masala:{k:0,p:0},mint:{k:2,p:0}};
+const nutriOf=k=>({...(DEFAULT_NUTRI[k]||{k:0,p:0}),...((S.settings.nutri||{})[k]||{})});
+const topNutriOf=k=>({...(DEFAULT_TOPNUTRI[k]||{k:0,p:0}),...((S.settings.topNutri||{})[k]||{})});
+function bMacros(){
+  const sz=SIZES.find(x=>x.id===B.size)||SIZES[0],g=parseFloat(String(sz.n).match(/(\d+)\s*g/)?.[1]||300),n=B.fruits.length;
+  let k=0,p=0;B.fruits.forEach(f=>{const v=nutriOf(f);k+=(+v.k||0)*g/n/100;p+=(+v.p||0)*g/n/100});
+  B.tops.forEach(t=>{const v=topNutriOf(t);k+=+v.k||0;p+=+v.p||0});
+  return {k:Math.round(k),p:Math.round(p*10)/10};
+}
 const TOPS=[["chia","Chia seeds",15],["honey","Honey",10],["nutsT","Almonds & cashews",25],["yog","Greek yogurt",30],["masala","Chaat masala",0],["mint","Mint & lemon",0]];
 
 /* ---------- helpers ---------- */
@@ -1000,6 +1017,7 @@ function renderBuilder(){
   $("#bSum").textContent=ok?`${SIZES.find(x=>x.id===B.size).n}: ${B.fruits.map(k=>FRUIT[k].n).join(", ")}${B.tops.length?" + "+B.tops.map(k=>TOPS.find(x=>x[0]===k)[1].toLowerCase()).join(", "):""}`:
     B.fruits.length===1?"Pick one more fruit to make a box.":"Pick at least two fruits to start your box.";
   $("#bPrice").textContent=inr(bPrice());
+  if(B.fruits.length){const mm=bMacros();$("#bK").textContent=mm.k;$("#bP").textContent=mm.p;$("#bMac").hidden=false}else $("#bMac").hidden=true;
   $("#bAdd").setAttribute("aria-disabled",String(!ok));
 }
 $("#builder").addEventListener("change",renderBuilder);
@@ -1007,7 +1025,7 @@ $("#bAdd").addEventListener("click",()=>{
   if(B.fruits.length<2)return;
   const key="custom-"+B.size+"-"+B.fruits.slice().sort().join("_")+"-"+B.tops.slice().sort().join("_");
   addItem({key,name:"Custom box ("+SIZES.find(x=>x.id===B.size).n+")",price:bPrice(),art:B.fruits,bg:"#E5F3D2",custom:true,fruits:B.fruits.slice(),
-    note:B.fruits.map(k=>FRUIT[k].n).join(", ")+(B.tops.length?" + "+B.tops.map(k=>TOPS.find(x=>x[0]===k)[1]).join(", "):"")});
+    note:B.fruits.map(k=>FRUIT[k].n).join(", ")+(B.tops.length?" + "+B.tops.map(k=>TOPS.find(x=>x[0]===k)[1]).join(", "):"")+` · ${bMacros().k} kcal, ${bMacros().p} g protein`});
   toast("Custom box added");
   $$("#fruitOpts input,#topOpts input").forEach(i=>i.checked=false);renderBuilder();
 });
@@ -1415,14 +1433,21 @@ function ownerStock(){
   const off=new Set(S.settings.fruitsOff||[]);
   $("#oBody").innerHTML=`<div class="cols">
     <div class="panel"><div class="ph"><h2>Menu items</h2><button class="btn btn-primary" type="button" id="addItem" style="padding:.6rem 1rem">Add item</button></div>
-      <p class="nudge">Switch an item off when it runs out. Customers see it as sold out straight away. Change a price and press Enter to save.</p>
+      <p class="nudge">Switch an item off when it runs out. Customers see it as sold out straight away. Change a price and press Enter to save. Press <b>Edit</b> to change a box's calories and protein.</p>
       ${S.menu.length?"":`<div class="empty-s"><p>The menu is empty.</p><button class="btn btn-ghost" type="button" id="seedMenu">Load the starter menu</button></div>`}
       <div class="stock">${S.menu.map(m=>`<div class="srow">${thumb({art:m.fr,bg:m.bg,id:m.id,img:m.img})}
-        <div style="min-width:0"><h4>${esc(m.name)}</h4><p>${esc((CATS.find(c=>c[0]===m.cat)||[,""])[1])} · ${esc(m.w||"")}${m.avail===false?' · <b style="color:var(--danger)">Sold out</b>':""}</p><button class="backlink" type="button" data-edit="${esc(m.id)}" style="font-size:.8rem">Edit</button></div>
+        <div style="min-width:0"><h4>${esc(m.name)}</h4><p>${esc((CATS.find(c=>c[0]===m.cat)||[,""])[1])} · ${esc(m.w||"")}${m.k?` · ${esc(m.k)} kcal`:""}${m.pr?` · ${esc(m.pr)} g protein`:""}${m.avail===false?' · <b style="color:var(--danger)">Sold out</b>':""}</p><button class="backlink" type="button" data-edit="${esc(m.id)}" style="font-size:.8rem">Edit</button></div>
         <label class="pr"><span class="eyebrow" style="font-size:.6rem">Price ₹</span><input type="number" min="0" step="1" value="${+m.p}" data-price="${esc(m.id)}" aria-label="Price of ${esc(m.name)}"></label>
         <label class="switch"><input type="checkbox" data-avail="${esc(m.id)}" ${m.avail!==false?"checked":""}><span class="tr"></span><span class="sr">${m.avail!==false?"In stock":"Sold out"}</span></label></div>`).join("")}</div></div>
     <div class="panel"><h2>Fruits for “Build your box”</h2><p class="nudge">Switch off a fruit you've run out of. It's greyed out in the box builder.</p>
       <div class="fruitgrid">${BFRUITS.map(([k])=>`<label class="switch"><input type="checkbox" data-fruit="${k}" ${off.has(k)?"":"checked"}><span class="tr"></span>${iconSVG(k)}${FRUIT[k].n}</label>`).join("")}</div>
+      <h2 style="margin-top:.5rem">Calories &amp; protein for “Build your box”</h2>
+      <p class="nudge">The builder works out a box's calories and protein from these numbers and the box size. Fruits are per 100 g, toppings per serving. Change a number and press Enter to save.</p>
+      <div class="ntab"><span class="h">Fruit</span><span class="h">kcal /100 g</span><span class="h">Protein g</span>
+        ${BFRUITS.map(([k])=>{const v=nutriOf(k);return `<span class="nm">${iconSVG(k)}${FRUIT[k].n}</span><input type="number" min="0" step="1" value="${+v.k}" data-nk="${k}" aria-label="${FRUIT[k].n} kcal per 100 g"><input type="number" min="0" step="0.1" value="${+v.p}" data-np="${k}" aria-label="${FRUIT[k].n} protein per 100 g">`}).join("")}
+        <span class="h" style="margin-top:.6rem">Topping</span><span class="h" style="margin-top:.6rem">kcal</span><span class="h" style="margin-top:.6rem">Protein g</span>
+        ${TOPS.map(([k,n])=>{const v=topNutriOf(k);return `<span class="nm">${esc(n)}</span><input type="number" min="0" step="1" value="${+v.k}" data-tk="${k}" aria-label="${esc(n)} kcal"><input type="number" min="0" step="0.1" value="${+v.p}" data-tp="${k}" aria-label="${esc(n)} protein">`}).join("")}
+      </div>
       <h2 style="margin-top:.5rem">Order types</h2>
       <label class="switch"><input type="checkbox" data-st-key="delivery" ${S.settings.delivery?"checked":""}><span class="tr"></span>Home delivery</label>
       <label class="switch"><input type="checkbox" data-st-key="pickup" ${S.settings.pickup?"checked":""}><span class="tr"></span>Pickup at shop</label>
@@ -1432,6 +1457,10 @@ function ownerStock(){
     try{
       if(t.dataset.avail){const m=item(t.dataset.avail);await API.saveItem({id:m.id,avail:t.checked});toast(`${m.name}: ${t.checked?"in stock":"sold out"}`)}
       if(t.dataset.fruit){const s=new Set(S.settings.fruitsOff||[]);t.checked?s.delete(t.dataset.fruit):s.add(t.dataset.fruit);await API.saveSettings({fruitsOff:[...s]});toast(`${FRUIT[t.dataset.fruit].n}: ${t.checked?"available":"out today"}`)}
+      if(t.dataset.nk||t.dataset.np||t.dataset.tk||t.dataset.tp){const v=+t.value;if(!(v>=0)||t.value===""){toast("Enter a number, 0 or more");return}
+        const top=!!(t.dataset.tk||t.dataset.tp),key=t.dataset.nk||t.dataset.np||t.dataset.tk||t.dataset.tp,field=(t.dataset.nk||t.dataset.tk)?"k":"p";
+        const mapName=top?"topNutri":"nutri",map={...(S.settings[mapName]||{})};map[key]={...(top?topNutriOf(key):nutriOf(key)),[field]:Math.round(v*10)/10};
+        await API.saveSettings({[mapName]:map});toast(`${top?TOPS.find(x=>x[0]===key)[1]:FRUIT[key].n}: ${field==="k"?"calories":"protein"} saved`)}
       if(t.dataset.stKey){await API.saveSettings({[t.dataset.stKey]:t.checked});toast(`${t.dataset.stKey==="delivery"?"Home delivery":"Pickup"} ${t.checked?"on":"paused"}`)}
       if(t.dataset.price){const v=Math.round(+t.value);if(!(v>0)){toast("Enter a price above ₹0");return}await API.saveItem({id:t.dataset.price,p:v});toast("Price saved")}
     }catch(err){toast(err.message)}};
