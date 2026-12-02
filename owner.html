@@ -1,3 +1,4 @@
+<meta charset="utf-8">
 <title>Nila Fitness</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -423,6 +424,8 @@ body[data-view="welcome"] header.top,body[data-view="welcome"] footer,body[data-
 .srow .pr{width:5.5rem}
 .srow .pr input{width:100%;border:1.5px solid var(--line);border-radius:10px;padding:.4rem .5rem;background:var(--surface);font-variant-numeric:tabular-nums}
 @media (max-width:560px){.srow{grid-template-columns:44px 1fr auto}.srow .pr{display:none}}
+.pay-err{color:var(--danger);font-weight:600;font-size:.92rem;margin:.75rem 0 0}
+.pick.paid-ok{border-left:4px solid var(--accent,#1E6B45)}
 .switch{position:relative;display:inline-flex;align-items:center;gap:.5rem;cursor:pointer;font-weight:600;font-size:.86rem}
 .switch input{position:absolute;opacity:0;width:1px;height:1px}
 .switch .sr{min-width:4.6em}
@@ -628,6 +631,8 @@ body[data-view="welcome"] header.top,body[data-view="welcome"] footer,body[data-
 /* APP_MODE: "customer" for the shop (index.html), "owner" for the separate owner page (owner.html). */
 const APP_MODE = "owner";
 const OWNER_URL = "https://nilafitness-owner.onrender.com";
+/* Online payments (Razorpay): address of the small payment server. Keys live only on that server. "" turns online payment off. */
+const PAY_API = "https://nilafitness-pay.onrender.com";
 if(APP_MODE==="owner"){document.documentElement.classList.add("owner-app");document.title="Nila Fitness · Owner"}
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyCBXerOkRbnxbqEJz_1qjxJKQ-vpm9jMaw",
@@ -656,7 +661,7 @@ const DEFAULT_SETTINGS = {
   fruitsOff: [],
   nutri: {},                         // owner edits: {fruit:{k:kcal per 100 g,p:protein g per 100 g}}
   topNutri: {},                      // owner edits: {topping:{k:kcal per serving,p:protein g per serving}}
-  razorpayKey: ""                    // add when hosted to enable cards and net banking
+  onlinePay: true                    // Razorpay card / UPI / net banking at checkout (owner can switch off)
 };
 
 /* ---------- fruit slice illustrations (drawn, not photos) ---------- */
@@ -1152,6 +1157,7 @@ function renderDrawer(){
   }
   else if(step==="details"){
     $("#dTitle").textContent="Checkout";
+    if(form.pay==="card"&&!cardOn())form.pay="upi";warmPay();
     const sl=slots();if(!sl.some(s=>s[0]===form.slot))form.slot=sl[0]?.[0]||"";
     body.innerHTML=`<button class="backlink" type="button" id="back">← Back to cart</button>
      <div class="seg" role="radiogroup" aria-label="How would you like it?">
@@ -1166,15 +1172,15 @@ function renderDrawer(){
      <div class="pay" role="radiogroup" aria-label="Payment">
        <p class="eyebrow">Payment</p>
        <div class="opt2"><input type="radio" name="pay" id="p-upi" value="upi" ${form.pay==="upi"?"checked":""}><label for="p-upi"><span class="dot"></span><b>Pay now with UPI</b><small>Google Pay, PhonePe, Paytm or any UPI app</small></label></div>
-       ${st.razorpayKey?`<div class="opt2"><input type="radio" name="pay" id="p-card" value="card" ${form.pay==="card"?"checked":""}><label for="p-card"><span class="dot"></span><b>Card or net banking</b><small>Secure checkout by Razorpay</small></label></div>`:""}
+       ${cardOn()?`<div class="opt2"><input type="radio" name="pay" id="p-card" value="card" ${form.pay==="card"?"checked":""}><label for="p-card"><span class="dot"></span><b>Pay online now</b><small>Card, UPI or net banking, secured by Razorpay${payTest?" (test mode)":""}</small></label></div>`:""}
        <div class="opt2"><input type="radio" name="pay" id="p-cod" value="cod" ${form.pay==="cod"?"checked":""}><label for="p-cod"><span class="dot"></span><b>Pay ${form.mode==="delivery"?"on delivery":"at pickup"}</b><small>Cash or UPI when you get your order</small></label></div>
-     </div>`;
-    foot.innerHTML=totalsHTML()+`<button class="btn btn-primary" type="button" id="toPay">${form.pay==="cod"?"Review order":"Continue to payment · "+inr(total())}</button>`;
+     </div>${payErr?`<p class="form-err pay-err" role="alert">${esc(payErr)}</p>`:""}`;
+    foot.innerHTML=totalsHTML()+`<button class="btn btn-primary" type="button" id="toPay" ${payBusy?'aria-disabled="true" disabled':""}>${payBusy?esc(payBusy):form.pay==="cod"?"Review order":form.pay==="card"?"Pay "+inr(total())+" securely":"Continue to payment · "+inr(total())}</button>`;
     $("#back").onclick=()=>{step="cart";renderDrawer()};
-    $("#toPay").onclick=()=>{if(!validate()){renderDrawer();const f=document.querySelector(".field.bad input,.field.bad textarea");f&&f.focus();return}
+    $("#toPay").onclick=()=>{if(payBusy)return;payErr="";if(!validate()){renderDrawer();const f=document.querySelector(".field.bad input,.field.bad textarea");f&&f.focus();return}
       orderId=orderId||newOrderId();
       if(form.mode==="delivery"&&form.saveAddr&&S.user&&API)API.updateProfile({addr:form.addr.trim(),landmark:form.landmark.trim(),pin:form.pin.trim(),name:S.user.name||form.name.trim(),phone:S.user.phone||form.phone.trim()}).catch(()=>{});
-      if(form.pay==="card"&&st.razorpayKey)return razorpay();
+      if(form.pay==="card"&&cardOn())return razorpay();
       step="pay";renderDrawer();$("#dBody").scrollTop=0};
   }
   else if(step==="pay"){
@@ -1187,7 +1193,7 @@ function renderDrawer(){
         <div class="copyrow" style="justify-content:center"><code>${esc(st.upiId)}</code><button class="mini" type="button" data-copy="upi">Copy</button></div>
         <a class="btn btn-ghost" href="${upi}">Open UPI app</a></div>
         ${field("utr","UPI reference number (optional)","text",'inputmode="numeric" placeholder="12-digit UTR from your payment app"')}`
-      :form.pay==="card"?`<div class="pick"><b>Order ${orderId}</b><span>Paid ${inr(total())} online. Payment ID ${esc(form.rzp||"")}.</span></div>`
+      :form.pay==="card"?`<div class="pick paid-ok"><b>Payment received · Order ${orderId}</b><span>Paid ${inr(form.rzpAmt||total())} online. Payment ID ${esc(form.rzp||"")}.</span><span>Your order is saved. Send it on WhatsApp so the shop sees it straight away.</span></div>`
       :`<div class="pick"><b>Order ${orderId}</b><span>${form.mode==="delivery"?"Pay "+inr(total())+" by cash or UPI when it arrives.":"Pay "+inr(total())+" at the counter when you collect it."}</span></div>`}
       <div class="pick"><b>${form.mode==="delivery"?"Delivering to":"Pickup"}</b><span>${esc(form.name)} · ${esc(form.phone)}</span>
         <span>${form.mode==="delivery"?esc(form.addr)+(form.landmark?", near "+esc(form.landmark):"")+(form.pin?" – "+esc(form.pin):""):esc(st.address)}</span><span>${esc(slotLabel())}</span></div>`;
@@ -1195,9 +1201,10 @@ function renderDrawer(){
       <svg width="20" height="20" viewBox="0 0 32 32" fill="#fff" aria-hidden="true"><path d="M16 3C9 3 3.4 8.6 3.4 15.6c0 2.3.6 4.5 1.8 6.4L3 29l7.2-2.1c1.8 1 3.8 1.5 5.8 1.5 7 0 12.6-5.6 12.6-12.6S23 3 16 3z"/></svg>
       ${form.pay==="upi"?"I've paid, place order on WhatsApp":"Place order on WhatsApp"}</a><p class="nudge">Your order is saved to your account, and WhatsApp opens with it typed out. Press send there so the shop gets it straight away.</p>`;
     $("#back").onclick=()=>{step="details";renderDrawer()};
+    if(form.pay==="card"&&form.rzp)$("#back").remove();
     if(form.pay==="upi"){try{new QRCode($("#qr"),{text:upi,width:340,height:340,correctLevel:QRCode.CorrectLevel.M})}catch(e){$("#qr").outerHTML=`<p class="apps">The QR code couldn't load. Pay to the UPI ID instead.</p>`}}
     $("#sendWA").href=waLink(st.whatsapp,message());
-    $("#sendWA").onclick=()=>{const o=buildOrder();API.placeOrder(o).catch(e=>toast("Couldn't save the order: "+e.message));lastOrder=o;setTimeout(()=>{step="done";cart=[];store.set("nila-cart",cart);renderCartBadge();renderGrid();renderDrawer()},300)};
+    $("#sendWA").onclick=()=>{const o=savedOrder&&savedOrder.id===orderId?savedOrder:buildOrder();if(o!==savedOrder)API.placeOrder(o).catch(e=>toast("Couldn't save the order: "+e.message));lastOrder=o;savedOrder=null;setTimeout(()=>{step="done";cart=[];store.set("nila-cart",cart);renderCartBadge();renderGrid();renderDrawer()},300)};
   }
   else if(step==="done"){
     $("#dTitle").textContent="Thank you";
@@ -1207,7 +1214,7 @@ function renderDrawer(){
       <a class="btn btn-primary" href="#account" id="trackBtn">Track my order</a>
       <a class="btn btn-ghost" href="${waLink(st.whatsapp,lastMsg)}" target="_blank" rel="noopener">Open WhatsApp again</a></div>`;
     foot.innerHTML="";
-    $("#trackBtn").onclick=()=>{orderId=null;form.utr="";step="cart";closeDrawer()};
+    $("#trackBtn").onclick=()=>{orderId=null;form.utr="";form.rzp="";form.rzpOrder="";form.rzpAmt=0;step="cart";closeDrawer()};
   }
 }
 let lastOrder=null,lastMsg="";
@@ -1223,7 +1230,7 @@ function buildOrder(){
   const now=Date.now();
   return {id:orderId,uid:S.user?.uid||"guest",name:form.name.trim(),phone:form.phone.trim(),email:S.user?.email||"",mode:form.mode,
     addr:form.mode==="delivery"?form.addr.trim():"",landmark:form.mode==="delivery"?form.landmark.trim():"",pin:form.mode==="delivery"?form.pin.trim():"",
-    slot:form.slot,slotLabel:slotLabel(),pay:form.pay,utr:form.utr.trim(),paid:false,rzp:form.rzp||"",
+    slot:form.slot,slotLabel:slotLabel(),pay:form.pay,utr:form.utr.trim(),paid:false,rzp:form.rzp||"",rzpOrder:form.rzpOrder||"",rzpAmt:form.rzpAmt||0,rzpTest:!!(form.rzp&&payTest),
     items:cart.map(c=>({key:c.key,name:c.name,qty:c.qty,price:c.price,note:c.note||"",art:(c.art||[]).slice(0,2),bg:c.bg||"",custom:!!c.custom,fruits:c.fruits||null,plan:!!c.plan})),
     subtotal:subtotal(),fee:fee(),total:total(),note:form.note.trim(),status:"placed",createdAt:now,history:[{s:"placed",t:now}]};
 }
@@ -1237,12 +1244,12 @@ function message(){
   if(form.mode==="delivery"){L.push(`Address: ${form.addr.trim()}`);if(form.landmark)L.push(`Landmark: ${form.landmark.trim()}`);if(form.pin)L.push(`PIN: ${form.pin}`)}
   L.push("");
   if(form.pay==="upi")L.push(`Payment: Paid by UPI to ${S.settings.upiId}${form.utr?` (ref ${form.utr.trim()})`:""}`);
-  else if(form.pay==="card")L.push(`Payment: Paid online (Razorpay ${form.rzp||""})`);
+  else if(form.pay==="card")L.push(`Payment: Paid ${inr(form.rzpAmt||total())} online (Razorpay ${form.rzp||""})${payTest?" [TEST]":""}`);
   else L.push(`Payment: ${form.mode==="delivery"?"Pay on delivery":"Pay at pickup"}`);
   if(form.note.trim())L.push(`Note: ${form.note.trim()}`);
   return lastMsg=L.join("\n");
 }
-const saveForm=()=>{const{utr,rzp,...keep}=form;store.set("nila-form",keep)};
+const saveForm=()=>{const{utr,rzp,rzpOrder,rzpAmt,...keep}=form;store.set("nila-form",keep)};
 $("#drawer").addEventListener("input",e=>{const k=e.target.dataset.f;if(!k)return;
   if(step==="auth"){authDraft[k]=e.target.value;return}
   form[k]=e.target.value;const wa=$("#sendWA");if(wa)wa.href=waLink(S.settings.whatsapp,message());
@@ -1261,14 +1268,46 @@ $("#drawer").addEventListener("click",e=>{
   if(am){authMode=am.dataset.am;authErr="";authErrs={};renderDrawer()}
 });
 
-/* Razorpay (cards / net banking): switches on once a Razorpay key is saved in Shop settings on the hosted site */
-function razorpay(){
-  const st=S.settings;
-  const go=()=>{const rz=new Razorpay({key:st.razorpayKey,amount:Math.round(total()*100),currency:"INR",name:"Nila Fitness",description:"Order "+orderId,
-    prefill:{name:form.name,contact:form.phone,email:S.user?.email||""},theme:{color:"#D92E68"},
-    handler:r=>{form.rzp=r.razorpay_payment_id;form.pay="card";step="pay";renderDrawer()}});rz.open()};
-  if(window.Razorpay)return go();
-  loadScript("https://checkout.razorpay.com/v1/checkout.js").then(go).catch(()=>toast("Card payment is unavailable right now. Please use UPI."));
+/* Razorpay Standard Checkout: the payment server (PAY_API) creates the order and verifies the
+   signature; this page only ever sees the public key id. */
+let payKey="",payTest=false,payBusy="",payErr="",payWarm=null,savedOrder=null;
+function cardOn(){return !!(PAY_API&&S.settings.onlinePay!==false)}
+function warmPay(){ // free Render services sleep; wake the payment server while the customer fills in details
+  if(!cardOn()||payWarm)return payWarm;
+  payWarm=fetch(PAY_API+"/api/config").then(r=>r.ok?r.json():Promise.reject()).then(c=>{payKey=c.key_id;payTest=!!c.test_mode;if(drawerOpen&&step==="details")renderDrawer()}).catch(()=>{payWarm=null});
+  return payWarm;
+}
+async function payPost(path,body){
+  const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),60000);
+  try{const r=await fetch(PAY_API+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:ctl.signal});
+    const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"Payment server error ("+r.status+")");return j}
+  catch(e){throw new Error(e.name==="AbortError"?"The payment server took too long to answer. Please try again.":e.message==="Failed to fetch"?"Couldn't reach the payment server. Check your internet and try again.":e.message)}
+  finally{clearTimeout(t)}
+}
+function payFail(msg){payBusy="";payErr=msg;step="details";renderDrawer()}
+async function razorpay(){
+  payErr="";payBusy="Connecting to secure payment…";renderDrawer();
+  try{
+    if(!window.Razorpay)await loadScript("https://checkout.razorpay.com/v1/checkout.js");
+    const amt=Math.round(total()*100);
+    const ord=await payPost("/api/create-order",{amount:amt,receipt:orderId,notes:{order:orderId,name:form.name.trim(),phone:form.phone.trim()}});
+    payBusy="Complete the payment in the Razorpay window…";renderDrawer();
+    const rz=new Razorpay({key:ord.key_id||payKey,order_id:ord.order_id,amount:ord.amount,currency:ord.currency,name:"Nila Fitness",description:"Order "+orderId,
+      prefill:{name:form.name.trim(),contact:form.phone.replace(/[\s-]/g,""),email:S.user?.email||""},notes:{order:orderId},theme:{color:"#1E6B45"},
+      modal:{ondismiss:()=>{if(payBusy.startsWith("Complete"))payFail((payErr?payErr+" ":"Payment cancelled. ")+"Nothing was charged. Try again or choose another way to pay.")}},
+      handler:async r=>{
+        payBusy="Confirming your payment…";renderDrawer();
+        try{
+          const v=await payPost("/api/verify-payment",r);
+          if(!v.verified)throw new Error("Payment could not be confirmed.");
+          form.rzp=v.payment_id;form.rzpOrder=v.order_id;form.rzpAmt=v.amount?v.amount/100:total();form.pay="card";payBusy="";
+          const o=buildOrder();savedOrder=o;API.placeOrder(o).catch(e=>toast("Paid, but couldn't save the order: "+e.message+". Please send it on WhatsApp."));
+          step="pay";renderDrawer();$("#dBody").scrollTop=0;
+        }catch(e){payFail("We couldn't confirm this payment ("+e.message+"). If money was taken, message the shop with payment ID "+r.razorpay_payment_id+".")}
+      }});
+    rz.on("payment.failed",r=>{const e=r&&r.error||{};payErr="Payment failed: "+(e.description||"please try again")+(e.reason&&e.reason!=="payment_failed"?" ("+String(e.reason).replace(/_/g," ")+")":"")+"."});
+    rz.open();
+  }catch(e){payFail(e.message.startsWith("Could not load")?"Online payment couldn't load right now. Please use UPI or pay "+(form.mode==="delivery"?"on delivery":"at pickup")+".":e.message)}
 }
 
 /* =========================================================
@@ -1337,7 +1376,7 @@ function custOrder(o){
     ${o.status!=="cancelled"?`<div class="timeline" aria-label="${STATUS[o.status]?.l}">${fl.map((s,i)=>`<i class="${i<=idx?"on":""}"></i>`).join("")}</div>`:""}
     <p class="meta">${fmtDate(o.createdAt)} · ${o.mode==="delivery"?"Home delivery":"Pickup"} · ${esc(o.slotLabel||"")}</p>
     <ul>${o.items.map(i=>`<li>${i.qty} × ${esc(i.name)}</li>`).join("")}</ul>
-    <div class="top"><b>${inr(o.total)}</b><span class="pill ${o.paid?"paid":"unpaid"}">${o.paid?"Paid":o.pay==="upi"?"UPI payment being checked":"Pay on "+(o.mode==="delivery"?"delivery":"pickup")}</span></div>
+    <div class="top"><b>${inr(o.total)}</b><span class="pill ${o.paid?"paid":"unpaid"}">${o.paid?"Paid":o.pay==="card"&&o.rzp?"Paid online":o.pay==="upi"?"UPI payment being checked":"Pay on "+(o.mode==="delivery"?"delivery":"pickup")}</span></div>
     <div class="acts"><button class="sbtn go" type="button" data-reorder="${esc(o.id)}">Order again</button>
     ${o.status==="placed"?`<button class="sbtn warn" type="button" data-cancel="${esc(o.id)}">Cancel order</button>`:""}
     <a class="sbtn wa" href="${waLink(S.settings.whatsapp,`Hi Nila Fitness, about my order ${o.id}:`)}" target="_blank" rel="noopener">Ask on WhatsApp</a></div></div>`;
@@ -1420,7 +1459,8 @@ function ownerOrder(o){
     <div><b>${esc(o.name)}</b> · <a href="${waLink(o.phone)}" target="_blank" rel="noopener">${esc(o.phone)}</a>${o.mode==="delivery"?`<p class="meta">${esc(o.addr)}${o.landmark?", near "+esc(o.landmark):""}${o.pin?" – "+esc(o.pin):""}</p>`:""}</div>
     <ul>${o.items.map(it=>`<li>${it.qty} × ${esc(it.name)}${it.custom?` <span class="meta">(${esc(it.note)})</span>`:""}</li>`).join("")}</ul>
     ${o.note?`<p class="meta">Note: ${esc(o.note)}</p>`:""}
-    <div class="top"><b>${inr(o.total)}</b><span><span class="pill ${o.paid?"paid":"unpaid"}">${o.paid?"Paid":o.pay==="upi"?"UPI, check payment":o.pay==="card"?"Card":"Collect "+inr(o.total)}</span></span></div>
+    <div class="top"><b>${inr(o.total)}</b><span><span class="pill ${o.paid?"paid":"unpaid"}">${o.paid?"Paid":o.pay==="upi"?"UPI, check payment":o.pay==="card"?(o.rzp?"Paid online, verified":"Online, not paid"):"Collect "+inr(o.total)}</span></span></div>
+    ${o.rzp?`<p class="meta">Razorpay${o.rzpTest?" TEST":""}: <span style="font-family:var(--mono)">${esc(o.rzp)}</span> · received ${inr(o.rzpAmt||0)}${o.rzpAmt&&Math.abs(o.rzpAmt-o.total)>0.5?` <b style="color:var(--danger)">does not match order total</b>`:""}</p>`:""}
     ${o.utr?`<p class="meta">UPI ref: <span style="font-family:var(--mono)">${esc(o.utr)}</span></p>`:""}
     <div class="acts">
       ${next?`<button class="sbtn go" type="button" data-id="${esc(o.id)}" data-st="${next}">${next==="confirmed"?"Accept order":"Mark "+STATUS[next].l.toLowerCase()}</button>`:""}
@@ -1512,7 +1552,7 @@ function ownerSettings(){
       ${f("upiName","Name shown in UPI apps")}
       ${f("address","Shop address","textarea")}
       ${f("hours","Opening hours (one line per row, use | between day and time)","textarea",'rows="3"')}
-      ${f("razorpayKey","Razorpay key ID (optional, for cards)","text",'placeholder="rzp_live_..."')}
+      <label class="switch"><input type="checkbox" id="s-onlinePay" ${d.onlinePay!==false?"checked":""}><span class="tr"></span>Take online payments at checkout (Razorpay card, UPI, net banking)</label>
     </div>
     <div class="panel"><h2>Orders and delivery</h2>
       <div class="grid2">${f("openTime","Orders open at","time")}${f("closeTime","Orders close at","time")}
@@ -1522,11 +1562,11 @@ function ownerSettings(){
       <p class="form-err" id="sErr" role="alert"></p>
       <button class="btn btn-primary" type="submit" style="justify-self:start">Save settings</button>
     </div></form>`;
-  $("#sForm").oninput=e=>{const k=e.target.dataset.s;if(k)setDraft[k]=e.target.value};
+  $("#sForm").oninput=e=>{const k=e.target.dataset.s;if(k)setDraft[k]=e.target.value;if(e.target.id==="s-onlinePay")setDraft.onlinePay=e.target.checked};
   $("#sForm").onsubmit=async e=>{e.preventDefault();const d=setDraft;
     if(waNum(d.whatsapp).length<11)return $("#sErr").textContent="Enter the WhatsApp number with country code, like 919876543210.";
     if(!/^[\w.\-]+@[\w]+$/.test(String(d.upiId).trim()))return $("#sErr").textContent="Enter a valid UPI ID, like yourname@okaxis.";
-    try{await API.saveSettings({whatsapp:waNum(d.whatsapp),upiId:String(d.upiId).trim(),upiName:d.upiName,address:d.address,hours:d.hours,razorpayKey:String(d.razorpayKey||"").trim(),
+    try{await API.saveSettings({whatsapp:waNum(d.whatsapp),upiId:String(d.upiId).trim(),upiName:d.upiName,address:d.address,hours:d.hours,onlinePay:d.onlinePay!==false,
       openTime:d.openTime,closeTime:d.closeTime,deliveryFee:+d.deliveryFee||0,freeDeliveryOver:+d.freeDeliveryOver||0,minOrder:+d.minOrder||0,radius:d.radius,closedNote:d.closedNote});
       $("#sErr").textContent="";toast("Settings saved")}catch(err){$("#sErr").textContent=err.message}};
 }
