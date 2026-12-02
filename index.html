@@ -1157,7 +1157,7 @@ function renderDrawer(){
   }
   else if(step==="details"){
     $("#dTitle").textContent="Checkout";
-    if(form.pay==="card"&&!cardOn())form.pay="upi";warmPay();
+    if(form.pay==="card"&&!cardOn())form.pay="upi";if(form.pay==="upi"&&cardOn())form.pay="card";warmPay();
     const sl=slots();if(!sl.some(s=>s[0]===form.slot))form.slot=sl[0]?.[0]||"";
     body.innerHTML=`<button class="backlink" type="button" id="back">← Back to cart</button>
      <div class="seg" role="radiogroup" aria-label="How would you like it?">
@@ -1171,8 +1171,8 @@ function renderDrawer(){
      <div class="field"><label for="f-slot">${form.mode==="delivery"?"Delivery time":"Pickup time"}</label><select id="f-slot" data-f="slot">${sl.map(([v,l])=>`<option value="${esc(v)}" ${v===form.slot?"selected":""}>${l}</option>`).join("")}</select></div>
      <div class="pay" role="radiogroup" aria-label="Payment">
        <p class="eyebrow">Payment</p>
-       <div class="opt2"><input type="radio" name="pay" id="p-upi" value="upi" ${form.pay==="upi"?"checked":""}><label for="p-upi"><span class="dot"></span><b>Pay now with UPI</b><small>Google Pay, PhonePe, Paytm or any UPI app</small></label></div>
-       ${cardOn()?`<div class="opt2"><input type="radio" name="pay" id="p-card" value="card" ${form.pay==="card"?"checked":""}><label for="p-card"><span class="dot"></span><b>Pay online now</b><small>Card, UPI or net banking, secured by Razorpay${payTest?" (test mode)":""}</small></label></div>`:""}
+       ${cardOn()?"":`<div class="opt2"><input type="radio" name="pay" id="p-upi" value="upi" ${form.pay==="upi"?"checked":""}><label for="p-upi"><span class="dot"></span><b>Pay now with UPI</b><small>Google Pay, PhonePe, Paytm or any UPI app</small></label></div>`}
+       ${cardOn()?`<div class="opt2"><input type="radio" name="pay" id="p-card" value="card" ${form.pay==="card"?"checked":""}><label for="p-card"><span class="dot"></span><b>Pay online now</b><small>UPI (Google Pay, PhonePe, Paytm), card or net banking, secured by Razorpay${payTest?" (test mode)":""}</small></label></div>`:""}
        <div class="opt2"><input type="radio" name="pay" id="p-cod" value="cod" ${form.pay==="cod"?"checked":""}><label for="p-cod"><span class="dot"></span><b>Pay ${form.mode==="delivery"?"on delivery":"at pickup"}</b><small>Cash or UPI when you get your order</small></label></div>
      </div>${payErr?`<p class="form-err pay-err" role="alert">${esc(payErr)}</p>`:""}`;
     foot.innerHTML=totalsHTML()+`<button class="btn btn-primary" type="button" id="toPay" ${payBusy?'aria-disabled="true" disabled':""}>${payBusy?esc(payBusy):form.pay==="cod"?"Review order":form.pay==="card"?"Pay "+inr(total())+" securely":"Continue to payment · "+inr(total())}</button>`;
